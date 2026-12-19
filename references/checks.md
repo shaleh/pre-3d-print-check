@@ -24,6 +24,7 @@ Scope: these are **design** checks — things that need a CAD change or that the
 | Non-manifold edges (edge shared by >2 faces) | Usually two bodies touching along an edge or internal faces left by a boolean | Separate the bodies or redo the boolean; re-export |
 | Inverted / inconsistent normals | Parts of the surface read as "inside out" | Unify normals in CAD or mesh tool |
 | Self-intersections | Overlapping shells; slicers may fill or drop the overlap | Boolean-union the overlapping bodies before export |
+| Overlap between parts | `OVERLAP` is a collision or a press fit; check it against the declared joint. `touching` means the overlap is no deeper than 0.05 mm: faceted curves meeting at a designed zero gap, or a very light press fit | Use the declared fit to decide |
 | Degenerate (zero-area) faces | Harmless: they hold no material and slicers drop them. The scripts ignore them and report the count as INFO. OpenSCAD writes them wherever a `rotate_extrude` profile touches the axis | None needed |
 | More bodies than declared | A part meant to be one piece is actually several loose shells (or a floating fragment) | Ask: is this intended (e.g., print-in-place)? If not, union or remove the fragment |
 

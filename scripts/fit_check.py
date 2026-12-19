@@ -40,6 +40,11 @@ from stl_load import (load_mesh, split_bodies, write_json, intersection_volume, 
 CONTACT_RANGE = 1.0      # mm: faces closer than this between parts form a contact zone
 SAMPLE_SPACING = 0.5     # mm: approximate surface sampling spacing for contact search
 MAX_SAMPLES = 40000
+# mm: overlaps no deeper than this are faceted surfaces meeting at a designed zero gap (two
+# polygonal cones or cylinders cross between their vertices), or at most a very light press fit.
+TOUCH_DEPTH = 0.05
+DEPTH_SAMPLE_SPACING = 0.2  # mm
+MAX_DEPTH_SAMPLES = 20000
 
 # Diameter hints (mm). Hints only; the user confirms what a hole is for.
 HARDWARE_HINTS = [
@@ -206,9 +211,13 @@ def find_contacts(parts: dict[str, trimesh.Trimesh]) -> tuple[list[dict], list[d
                 continue
             ma, mb = man(names[i]), man(names[j])
             if ma is not None and mb is not None:
-                vol = manifold_volume(ma ^ mb)
+                inter = ma ^ mb
+                vol = manifold_volume(inter)
                 if vol > 1e-3:
-                    overlaps.append({"parts": [names[i], names[j]], "overlap_mm3": round(vol, 3)})
+                    depth = _overlap_depth(inter, prox(names[i]), prox(names[j]))
+                    overlaps.append({"parts": [names[i], names[j]], "overlap_mm3": round(vol, 3),
+                                     "depth_max": round(depth, 3),
+                                     "kind": "touching" if depth <= TOUCH_DEPTH else "overlap"})
             # only faces of A whose box touches B's padded box
             lo, hi = b.bounds[0] - CONTACT_RANGE, b.bounds[1] + CONTACT_RANGE
             tmin, tmax = tri_bounds[names[i]]
@@ -253,6 +262,21 @@ def find_contacts(parts: dict[str, trimesh.Trimesh]) -> tuple[list[dict], list[d
     for k, o in enumerate(overlaps):
         o["id"] = f"O{k + 1}"
     return contacts, overlaps
+
+
+def _overlap_depth(inter, prox_a, prox_b) -> float:
+    """Deepest penetration in an intersection of A and B, in mm. Every point on the intersection's
+    surface lies on one part's surface, so its distance to the other part's surface is how far
+    that part reaches in at that spot. The surface is sampled, with a fixed seed, because the
+    deepest spot is often mid-face: the corners of a box overlap lie on both parts at once."""
+    m = inter.to_mesh()
+    mesh = trimesh.Trimesh(np.asarray(m.vert_properties, dtype=float)[:, :3],
+                           np.asarray(m.tri_verts), process=False)
+    n = int(min(MAX_DEPTH_SAMPLES, max(1000, mesh.area / DEPTH_SAMPLE_SPACING ** 2)))
+    pts, _ = trimesh.sample.sample_surface(mesh, n, seed=0)
+    _, da, _ = prox_a.on_surface(pts)
+    _, db, _ = prox_b.on_surface(pts)
+    return float(np.max(np.maximum(da, db)))
 
 
 def _split_by_normal(clusters: list[np.ndarray], normals: np.ndarray, min_dot: float = 0.85,
