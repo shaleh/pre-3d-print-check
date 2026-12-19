@@ -109,6 +109,8 @@ def main(argv=None):
                          else f"- Size {v['extents']} mm · {v['bodies']} body")
             mesh_line = "OK" if ok_mesh else (f"ERROR open_edges={v['open_edges']} "
                                               f"non_manifold={v['non_manifold_edges']} watertight={v['watertight']}")
+            if v["degenerate_faces"]:
+                mesh_line += f" · INFO {v['degenerate_faces']} zero-area faces ignored"
             if v["body_overlaps"]:
                 mesh_line += f" · overlapping shells {v['body_overlaps']}"
             if v["units_warning"]:

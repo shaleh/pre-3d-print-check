@@ -30,10 +30,15 @@ except ImportError:  # pragma: no cover
 # Plausible size range for a desktop FDM part, in mm.
 MIN_PLAUSIBLE_MM = 1.0
 MAX_PLAUSIBLE_MM = 2000.0
+# Faces below this area (mm²) hold no material.
+DEGENERATE_AREA = 1e-10
 
 
 def load_mesh(path: str | Path) -> trimesh.Trimesh:
-    """Load a mesh file (STL/3MF/OBJ) as a single Trimesh without repairing it."""
+    """Load a mesh file (STL/3MF/OBJ) as a single Trimesh.
+
+    The only change made is dropping zero-area faces, counted in
+    mesh.metadata["degenerate_faces"]. Nothing else is repaired."""
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(path)
@@ -43,6 +48,15 @@ def load_mesh(path: str | Path) -> trimesh.Trimesh:
     # Merge duplicate vertices so edge connectivity is meaningful (STL stores
     # each triangle separately). This does not change geometry.
     mesh.merge_vertices()
+    # Zero-area faces hold no material, and slicers discard them on load. OpenSCAD writes them
+    # wherever a rotate_extrude profile touches the axis. Left in, each one shares edges with real
+    # faces, so a closed solid reads as non-manifold and splits into hundreds of one-face bodies.
+    # Dropping them cannot close a real opening, so a mesh still open afterwards is truly broken.
+    keep = mesh.area_faces >= DEGENERATE_AREA
+    mesh.metadata["degenerate_faces"] = int(np.sum(~keep))
+    if not keep.all():
+        mesh.update_faces(keep)
+        mesh.remove_unreferenced_vertices()
     return mesh
 
 
@@ -134,8 +148,6 @@ def validity_report(mesh: trimesh.Trimesh) -> dict:
     """Mesh validity summary used by print_check (Step 2)."""
     bodies = split_bodies(mesh)
     es = edge_stats(mesh)
-    areas = mesh.area_faces
-    degenerate = int(np.sum(areas < 1e-10))
     overlaps = body_overlaps(bodies) if len(bodies) > 1 else []
     volume = round(float(mesh.volume), 2) if mesh.is_watertight else None
     report = {
@@ -145,7 +157,7 @@ def validity_report(mesh: trimesh.Trimesh) -> dict:
         "winding_consistent": bool(mesh.is_winding_consistent),
         "open_edges": es["open_edges"],
         "non_manifold_edges": es["non_manifold_edges"],
-        "degenerate_faces": degenerate,
+        "degenerate_faces": int(mesh.metadata.get("degenerate_faces", 0)),
         "bbox_min": np.round(mesh.bounds[0], 3).tolist(),
         "bbox_max": np.round(mesh.bounds[1], 3).tolist(),
         "extents": np.round(mesh.extents, 3).tolist(),
