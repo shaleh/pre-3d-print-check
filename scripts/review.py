@@ -170,7 +170,11 @@ def main(argv=None):
         shown_overlaps = [o for o in overlaps if not both_ref(o["parts"])]
         if shown_overlaps:
             for o in shown_overlaps:
-                lines.append(f"- **{o['id']} OVERLAP** {o['parts'][0]} ∩ {o['parts'][1]}: {o['overlap_mm3']} mm³")
+                pair = f"{o['parts'][0]} ∩ {o['parts'][1]}: {o['overlap_mm3']} mm³, depth ≤ {o['depth_max']} mm"
+                if o["kind"] == "touching":
+                    lines.append(f"- {o['id']} touching {pair} · faceting at a zero gap, or a very light press fit")
+                else:
+                    lines.append(f"- **{o['id']} OVERLAP** {pair}")
         else:
             lines.append("- No overlapping volumes between printed parts and their neighbours.")
         pairs: dict = {}
